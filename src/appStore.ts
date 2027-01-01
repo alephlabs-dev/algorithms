@@ -197,6 +197,28 @@ type LooseSlice = {
 };
 const loose = slices as unknown as Record<Module, LooseSlice>;
 
+// Store updates copy the top level, so defer each slice itself. A field read or a
+// spread materializes it once. The store can still skip untouched slices when
+// fitting inputs or clearing off-stage races.
+const pending = new WeakSet<object>();
+const deferSlice = (build: () => object) => {
+  const read = (target: object) => {
+    if (pending.has(slice)) {
+      Object.assign(target, build());
+      pending.delete(slice);
+    }
+    return target;
+  };
+  const slice: object = new Proxy({}, {
+    get: (target, key) => Reflect.get(read(target), key),
+    has: (target, key) => Reflect.has(read(target), key),
+    ownKeys: (target) => Reflect.ownKeys(read(target)),
+    getOwnPropertyDescriptor: (target, key) => Reflect.getOwnPropertyDescriptor(read(target), key),
+  });
+  pending.add(slice);
+  return slice;
+};
+
 /** One module's slice changed, as a store update; null when nothing changes. */
 const patchSlice = (
   state: StoreState,
@@ -222,7 +244,7 @@ const racesFor = (state: StoreState, view: StageView, module: Module = state.mod
   merged(
     MODULES.map((m) => {
       const { forView } = loose[m];
-      if (!forView) return null;
+      if (!forView || (m !== module && pending.has(state[m]))) return null;
       return patchSlice(state, m, forView, { ...contextFor(state, m), view: m === module ? view : "single" });
     }),
   );
@@ -232,18 +254,20 @@ const fitsFor = (state: StoreState, modules: Module[] = MODULES) =>
   merged(
     modules.map((m) => {
       const { fit } = loose[m];
-      return fit ? patchSlice(state, m, fit) : null;
+      return fit && !pending.has(state[m]) ? patchSlice(state, m, fit) : null;
     }),
   );
 
-const initialState = ({ url, isMobile, isPortrait }: StoreEnv) => {
+const initialState = ({ url, isMobile, isPortrait }: StoreEnv, get: () => StoreState) => {
   const view: View = url.view ?? "single";
   const speedPreset = url.speed ?? DEFAULT_PRESET;
   const shared = { isMobile, isPortrait, stageAspect: null, module: url.module, view, isModuleStart: url.isModuleStart, speedPreset };
   const modules = Object.fromEntries(
     MODULES.map((m) => {
-      const ctx: SliceContext = { ...shared, view: m === url.module ? view : "single" };
-      return [m, loose[m].hydrate(linkFor(url, m), ctx)];
+      const link = linkFor(url, m);
+      if (!url.isLanding && m === url.module) return [m, loose[m].hydrate(link, shared)];
+      // The device may have rotated before the first visit.
+      return [m, deferSlice(() => loose[m].hydrate(link, contextFor(get(), m)))];
     }),
   ) as SliceStates;
   return { ...shared, ...modules, isLanding: url.isLanding };
@@ -251,7 +275,7 @@ const initialState = ({ url, isMobile, isPortrait }: StoreEnv) => {
 
 /** A store that opens on `env`. The app makes one, `useStore` in store.ts. */
 export const createAppStore = (env: StoreEnv) => create<StoreState>((set, get) => {
-  const initial = initialState(env);
+  const initial = initialState(env, get);
 
   /**
    * The one way to put a new run on stage: playback starts over from the first
