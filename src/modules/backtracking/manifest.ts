@@ -54,6 +54,7 @@ export const backtrackingManifest = {
     start: text.about,
     heading: (algorithm: BacktrackingProblem) => backtrackingProblems[algorithm].howItWorks,
   },
+  guess: { algorithm: "queens", query: "n=4" },
   tourKey: "tour-done-backtracking",
   example: { algorithm: "queens", search: "?n=5&puzzle=easy&speed=2x" },
 } as const satisfies ModuleManifest<BacktrackingProblem>;

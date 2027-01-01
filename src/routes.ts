@@ -72,6 +72,8 @@ export type ModuleManifest<Id extends string = string> = {
    * as the module's link codec writes it at 2× speed. Shared tests open every module on it.
    */
   example: { algorithm: Id; search: string };
+  /** In modules with guess mode, a run that asks a question. An open grid fits the device running it. */
+  guess?: { algorithm: Id } & ({ query: string } | { openGrid: true });
   /** The localStorage key that remembers its tour was seen. In the manifest so e2e can skip every tour. */
   tourKey: string;
 } & (

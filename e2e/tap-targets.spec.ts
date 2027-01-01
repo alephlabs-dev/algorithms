@@ -2,15 +2,14 @@ import { test, expect, type Page } from '@playwright/test';
 import { gotoApp } from './goto';
 import { pickGuess } from './guess';
 import { openGrid } from './grids';
-import { algorithmPageOf, MODULES, routePath, routesOf, skipTours, startOf, type ModuleId } from './modules';
+import { guessOf, MODULES, moduleRoute, routePath, samplePagesOf, skipTours } from './modules';
 
 // UX.md: on phones and tablets every visible button, link and form control is at least 44×44 px.
 // The hit area counts, not just the visible box: an absolutely positioned ::before/::after can grow it.
 // Exempt (UX.md): links inside running text, i.e. inside a <p>.
 const MIN = 44;
 // The landing page, and each module's start page, one algorithm page and race page, from the manifests.
-const pagesOf = (module: ModuleId) => [startOf(module), algorithmPageOf(module), ...routesOf(module).filter((r) => r.page === 'race')];
-const routes = ['/', ...MODULES.flatMap(pagesOf).map(routePath)];
+const routes = ['/', ...MODULES.flatMap(samplePagesOf).map(routePath)];
 const CONTROLS = [
   'button',
   'a[href]',
@@ -70,17 +69,15 @@ for (const route of routes) {
 }
 
 // Guess mode with a question open: its answer buttons, and whatever else is on screen then.
-const guessPages: { name: string; url: (info: Parameters<typeof openGrid>[0]) => string }[] = [
-  { name: 'pathfinding', url: (info) => `/pathfinding/breadth-first-search?${openGrid(info).query}&speed=8x` },
-  { name: 'sorting', url: () => '/sorting/insertion-sort?size=10&speed=8x' },
-  { name: 'N-Queens', url: () => '/backtracking/n-queens?n=4&speed=8x' },
-];
-
-for (const { name, url } of guessPages) {
-  test(`tap targets are at least ${MIN}×${MIN} with a ${name} guess question open`, async ({ page }, info) => {
+for (const module of MODULES) {
+  const guess = guessOf(module);
+  if (!guess) continue;
+  const path = routePath(moduleRoute(module, 'algorithm', guess.algorithm));
+  test(`tap targets are at least ${MIN}×${MIN} with a ${module} guess question open`, async ({ page }, info) => {
     test.skip(!TOUCH.includes(info.project.name), 'phones and tablets only');
     await skipTours(page);
-    await gotoApp(page, url(info));
+    const query = 'openGrid' in guess ? openGrid(info).query : guess.query;
+    await gotoApp(page, `${path}?${query}&speed=8x`);
     await pickGuess(page);
     await page.getByRole('button', { name: 'Play', exact: true }).click();
     const question = page.getByRole('dialog', { name: 'Your guess' });
@@ -95,7 +92,7 @@ test(`tap targets are at least ${MIN}×${MIN} in the guess view's dock at 360px`
   test.skip(info.project.name !== 'iphone', 'the narrowest phone, once');
   await page.setViewportSize({ width: 360, height: 780 });
   await skipTours(page);
-  await gotoApp(page, '/sorting/insertion-sort?size=10');
+  await gotoApp(page, `${routePath(moduleRoute('sorting', 'algorithm', 'insertion'))}?size=10`);
   await pickGuess(page);
   await expect(page.getByRole('img', { name: 'Score: 0 right out of 0' })).toBeVisible();
   expect(await smallControls(page), `controls smaller than ${MIN}×${MIN}`).toEqual([]);

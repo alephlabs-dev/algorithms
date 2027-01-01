@@ -1,11 +1,13 @@
 import { test, expect, type Page } from '@playwright/test';
 import { gotoApp } from './goto';
+import { MODULES, moduleRoute, pathsOf, routePath, samplePagesOf, skipTours } from './modules';
 
 // Runs on every device project. Pages arrive prerendered and React hydrates
 // that HTML in place instead of replacing it (#140): a tap that lands before
 // the app's JavaScript has loaded is never lost, and nothing is thrown away.
 
 type Held = { held?: Element; article?: Element };
+const insertion = moduleRoute('sorting', 'algorithm', 'insertion');
 
 /** Console and page errors and warnings, from the moment it's called. */
 const errorsOn = async (page: Page) => {
@@ -20,7 +22,7 @@ const errorsOn = async (page: Page) => {
 };
 
 test('a tap before the app loads stays open, on the same node', async ({ page, hasTouch }) => {
-  await page.addInitScript(() => localStorage.setItem('tour-done', 'true'));
+  await skipTours(page);
   const errors = await errorsOn(page);
 
   // Hold the app's JavaScript back until the tap is done.
@@ -32,7 +34,7 @@ test('a tap before the app loads stays open, on the same node', async ({ page, h
   });
 
   // eslint-disable-next-line no-restricted-syntax -- the point is to act before the app is live
-  await page.goto('/sorting/insertion-sort', { waitUntil: 'commit' });
+  await page.goto(routePath(insertion), { waitUntil: 'commit' });
   const how = page.locator('#about details').filter({ has: page.getByRole('heading', { level: 2, name: 'How Insertion Sort works' }) });
   await expect(how).toBeAttached();
   await how.evaluate((el) => {
@@ -61,9 +63,11 @@ test('a tap before the app loads stays open, on the same node', async ({ page, h
   expect(errors).toEqual([]);
 });
 
-for (const path of ['/', '/sorting', '/sorting/insertion-sort', '/sorting/race', '/es/pathfinding/a-star']) {
+// Keep the original insertion and A* cases even when the modules' examples change.
+const pages = [...MODULES.flatMap(samplePagesOf), insertion, moduleRoute('pathfinding', 'algorithm', 'astar')];
+for (const path of new Set(['/', ...pages.flatMap(pathsOf)])) {
   test(`${path} hydrates without errors and keeps the prerendered ids`, async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem('tour-done', 'true'));
+    await skipTours(page);
     const errors = await errorsOn(page);
     const prerendered = await (await page.request.get(path)).text();
 
