@@ -1,17 +1,18 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { gotoApp } from './goto';
+import { algorithmPageOf, MODULES, moduleRoute, pathsOf, routePath, samplePagesOf, skipTours } from './modules';
 import { hasSettingsPanel, openSettings, SMALLEST } from './settings';
 
 // Runs on every device project. Every select opens our own list, never the OS one (UX.md rule 11, #195):
 // beside the stage (iPad landscape, desktop) a popover; inside the settings sheet (phones, iPad portrait)
 // the sheet slides to the list in place, with "‹ Back" and ✕, never a second sheet.
 
-const TOUR_KEYS = ['tour-done', 'tour-done-fourier'];
+const insertion = routePath(moduleRoute('sorting', 'algorithm', 'insertion'));
 
 const open = async (page: Page, path: string) => {
   const project = test.info().project.name;
   await page.setViewportSize(SMALLEST[project]);
-  await page.addInitScript((keys) => keys.forEach((k) => localStorage.setItem(k, 'true')), TOUR_KEYS);
+  await skipTours(page);
   await gotoApp(page, path);
 };
 
@@ -37,7 +38,7 @@ const expectFits = async (list: Locator) => {
 };
 
 test('no native select anywhere', async ({ page }) => {
-  for (const path of ['/sorting/insertion-sort', '/fourier/epicycles', '/pathfinding', '/structures']) {
+  for (const path of new Set([insertion, ...MODULES.flatMap(samplePagesOf).map(routePath)])) {
     await open(page, path);
     await expect(page.locator('select')).toHaveCount(0);
   }
@@ -45,7 +46,7 @@ test('no native select anywhere', async ({ page }) => {
 
 test('inside the settings sheet, Input slides to its list and back', async ({ page }, testInfo) => {
   test.skip(hasSettingsPanel(testInfo), 'phones and iPad portrait: settings in a sheet');
-  await open(page, '/sorting/insertion-sort');
+  await open(page, insertion);
   await openSettings(page, testInfo);
   const sheet = page.getByRole('dialog', { name: 'Settings' });
   const field = sheet.getByRole('button', { name: /^Input:/ });
@@ -87,7 +88,7 @@ test('inside the settings sheet, Input slides to its list and back', async ({ pa
 
 test('beside the stage, Input opens a popover list that works by keyboard', async ({ page }, testInfo) => {
   test.skip(!hasSettingsPanel(testInfo), 'iPad landscape and desktop: settings beside the stage');
-  await open(page, '/sorting/insertion-sort');
+  await open(page, insertion);
   await openSettings(page, testInfo);
   const field = page.getByRole('button', { name: /^Input:/ });
   await expect(field).toHaveAttribute('aria-haspopup', 'listbox');
@@ -133,7 +134,7 @@ test('beside the stage, Input opens a popover list that works by keyboard', asyn
   await expect(field).toHaveAccessibleName('Input: Reversed');
 });
 
-for (const path of ['/fourier/epicycles', '/es/fourier/epicycles']) {
+for (const path of pathsOf(algorithmPageOf('fourier'))) {
   test(`${path}: Drawing lists every drawing with its thumbnail, fitting without scroll`, async ({ page }, testInfo) => {
     await open(page, path);
     if (hasSettingsPanel(testInfo)) {
